@@ -1,7 +1,7 @@
 """AI 활용 뉴스레터 에이전트: 수집 → 선별 → 요약 → 검수 → 발행.
 
 실행: python newsletter.py            (DRY_RUN=0 일 때만 텔레그램으로 보낸다)
-기록: runs/<시각>/ 에 고른 이유, 탈락 이유, 검수 결과, 발행한 글이 남는다.
+기록: runs/<시각>/ 에 고른 이유, 탈락 이유, 검수 결과와 초안이 남는다.
 """
 import csv, json, operator, os, sys
 from concurrent.futures import ThreadPoolExecutor
