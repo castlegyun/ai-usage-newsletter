@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parent
 SENT = ROOT / "data" / "sent.json"      # 이미 보낸 글. 다시 보내지 않는다
 TARGET = 5                              # 한 번에 보낼 글
 RESERVE = 3                             # 검수에서 떨어지면 채울 후보
-MAX_OPEN = 40                           # 본문을 열어 볼 글의 상한 (사이트 부담과 비용)
+MAX_OPEN = 60                           # 본문을 열어 볼 글의 상한 (사이트 부담과 비용)
 MAX_OLD = 2                             # 30일 넘은 글은 두 건까지
 FIELDS = ["id", "site", "title", "url", "date", "reaction", "rel", "stage", "grounded", "usable", "fresh", "total", "reason"]
 
@@ -97,7 +97,7 @@ def select(s):
                 out(x, "본선 탈락", err or "점수 모델이 답하지 않음")
                 continue
             total = g.grounded + g.usable + g.fresh
-            real = editor.flat(g.evidence_quote) and editor.flat(g.evidence_quote) in editor.flat(x["body"])
+            real = editor.in_body(g.evidence_quote, x)
             why = g.discard and f"버리는 글: {g.discard}" or (not real and "점수의 근거 구절이 본문에 없음") or (total < editor.PASS_SCORE and f"{total}점 (기준 {editor.PASS_SCORE}점): {g.reason}")
             out(x, "본선 탈락" if why else "본선 통과", why or g.reason, grounded=g.grounded, usable=g.usable, fresh=g.fresh, total=total)
             if not why:
@@ -197,7 +197,7 @@ def send(messages):
 
 def publish(s):
     day = datetime.now(sources.KST).strftime("%Y-%m-%d")
-    articles = sorted(s["verified"], key=lambda a: (-a["total"], a["old"]))[:TARGET]
+    articles = sorted(s["verified"], key=lambda a: (a["old"], -a["total"]))[:TARGET]     # 예전 글은 뒤로
     messages = build_messages(day, articles, s["status"])
     if os.environ.get("DRY_RUN", "1") != "0" or not (os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
         print("\n\n=== 다음 통 ===\n\n".join(messages))
@@ -238,6 +238,7 @@ def save(s, folder):
 
 def run(folder=None):
     s = build().invoke(INIT, {"recursion_limit": 60})
+    s["log"].append("비용     " + (" · ".join(f"{m} {c}회 (입력 {i:,} 출력 {o:,} 토큰)" for m, (c, i, o) in editor.usage.items()) or "호출 없음"))
     save(s, folder or ROOT / "runs" / datetime.now(sources.KST).strftime("%Y-%m-%d_%H%M"))
     return s
 

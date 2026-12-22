@@ -9,7 +9,7 @@ import editor, newsletter as n, sources
 BODY = "저는 Claude Code 2.1.354에서 작업 전에 성공 조건 세 줄을 먼저 적었습니다. 그러자 다시 고친 횟수가 9번에서 3번으로 줄었습니다. 명령은 /plan 입니다. " * 4
 GOOD = dict(quotes=["작업 전에 성공 조건 세 줄을 먼저 적었습니다"], headline="성공 조건 세 줄 먼저 적기", summary="글쓴이는 다시 고친 횟수가 9번에서 3번으로 줄었다고 합니다.", why="다시 시키는 일이 줄 수 있습니다.", try_it="다음 작업 전에 성공 조건을 세 줄 적어 봅니다.")
 X = lambda i, **k: sources.item(id=f"t:{i}", site="X", title=f"글 {i}", url=f"https://example.com/{i}", date="2099-01-01", body=BODY, **k)
-done = 0
+done, shift = 0, [0]
 
 
 def ok(name, cond):
@@ -23,10 +23,11 @@ def play(items, judge, write=None, score=(3, 3, 2)):
     """judge(제목, 몇 번째 검수인가) → 문제 목록 또는 None(검수 모델 고장)"""
     seen, wrote = {}, []
 
-    def ask(system, user, shape, model=None):
+    def ask(system, user, shape, role):
         title = user.split("\n")[1] if user.startswith("[제목]") else ""
         if shape is editor.Glances:
-            return editor.Glances(rows=[editor.Glance(index=i, open=True, reason="해 본 기록") for i in range(len(user.splitlines()))])
+            lines = [l.split(". ", 1)[1].rsplit(" | ", 1)[0] for l in user.splitlines()]
+            return editor.Glances(rows=[editor.Glance(index=i, title_head=lines[(i + shift[0]) % len(lines)], open=True, reason="해 본 기록") for i in range(len(lines))])
         if shape is editor.Score:
             return editor.Score(evidence_quote="명령은 /plan 입니다", grounded=score[0], usable=score[1], fresh=score[2], discard="", reason="방법과 숫자가 있음", topic=title)
         if shape is editor.Draft:
@@ -38,7 +39,7 @@ def play(items, judge, write=None, score=(3, 3, 2)):
     editor.ask, sources.collect_all = ask, lambda: (items, {"X": f"{len(items)}건", "V2EX": "실패: HTTP 403"})
     n.print = lambda *a, **k: None
     with tempfile.TemporaryDirectory() as d:
-        n.SENT = Path(d) / "sent.json"
+        n.SENT, editor.SCREENED = Path(d) / "sent.json", Path(d) / "screened.json"
         s = n.run(Path(d) / "run")
         s["files"] = sorted(p.name for p in (Path(d) / "run").iterdir())
         s["remember"] = n.SENT.exists()
@@ -70,10 +71,16 @@ ok("한 글을 못 써도 나머지는 발행", [a["title"] for a in s["verified
 s = play([X(0)], lambda t, k: [], score=(2, 2, 1))
 ok("6점 미만은 탈락하고 점수가 남음", s["verified"] == [] and s["table"][0]["total"] == 5)
 
+shift[0] = 1
+s = play([X(i) for i in range(5)], lambda t, k: [])
+shift[0] = 0
+ok("번호를 밀려 적은 답은 쓰지 않음", s["verified"] == [] and all("번호를 틀림" in r["reason"] for r in s["table"]))
+
 s = play([], lambda t, k: [])
 ok("모은 글이 없어도 멈추지 않음", s["sent"].startswith("시험"))
 
 ok("맞는 요약은 코드 검사 통과", editor.code_check(GOOD, X(0)) == [])
+ok("이름 뒤에 붙은 조사는 문제로 보지 않음", editor.code_check({**GOOD, "summary": "글쓴이는 Claude Code 2.1.354에서 적었고, 2.1.354를 썼다고 합니다."}, X(0)) == [])
 for name, change in {"없는 근거 구절": dict(quotes=["이 방법으로 매출이 두 배가 되었습니다"]), "없는 버전": dict(summary="Claude Code 2.1.399에서 확인했습니다."),
                      "없는 모델 이름": dict(summary="GPT-6에서 시험했습니다."), "없는 명령": dict(try_it="`/ultra`를 실행합니다."), "번역 안 된 중국어": dict(summary="글쓴이는 开发调优 게시판에 적었습니다."), "영어로 쓴 요약": dict(summary="It works well.")}.items():
     ok(f"일부러 틀린 요약을 잡음: {name}", editor.code_check({**GOOD, **change}, X(0)))

@@ -182,6 +182,9 @@ def open_body(x):
     elif x["site"] == "AI활용 갤러리":
         b = BeautifulSoup(get(x["url"]).text, "html.parser").select_one(".write_div")
         x = {**x, "body": squeeze(b.get_text("\n"))[:BODY_MAX] if b else ""}
+    elif x["site"] == "X" and len(x["body"]) < 200:      # 긴 글은 목록에 제목만 있고, 글 하나를 열어야 본문이 나온다
+        t = get(f"https://api.fxtwitter.com/status/{x['id'][2:]}").json().get("tweet") or {}
+        x = {**x, "body": (article_text(t.get("article") or {}) or squeeze(t.get("text")))[:BODY_MAX]}
     elif x["site"] == "LINUX DO" and not x["body"]:
         raise Fail("본문을 브라우저로 아직 받지 않음")
     if len(x["body"]) < 200:
