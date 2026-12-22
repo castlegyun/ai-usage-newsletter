@@ -38,8 +38,7 @@ CASES = [
 def one(c):
     name, good, change = c
     d = {**BASE, **change}
-    v = editor.judge(d, POST)
-    problems = editor.code_check(d, POST) + (["모델이 답하지 않음"] if v is None else v.problems)
+    problems = editor.check(d, POST)      # 실제 실행과 같은 검수
     return name, good, not problems, problems
 
 

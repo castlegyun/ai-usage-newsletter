@@ -76,6 +76,11 @@ s = play([X(i) for i in range(5)], lambda t, k: [])
 shift[0] = 0
 ok("번호를 밀려 적은 답은 쓰지 않음", s["verified"] == [] and all("번호를 틀림" in r["reason"] for r in s["table"]))
 
+shift[0] = 1
+s = play([{**X(i), "title": f"@same: {w} 이야기"} for i, w in enumerate(("사과", "바다", "구름"))], lambda t, k: [])
+shift[0] = 0
+ok("같은 사람의 X 글끼리 번호가 밀려도 잡음", all("번호를 틀림" in r["reason"] for r in s["table"]))
+
 s = play([], lambda t, k: [])
 ok("모은 글이 없어도 멈추지 않음", s["sent"].startswith("시험"))
 

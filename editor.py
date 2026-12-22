@@ -64,12 +64,15 @@ def screen(items):
               "독자의 일(AI로 일하기, 자동화, 콘텐츠 제작, 1인 사업)과 이어지고 직접 해 본 기록일 것 같은 글만 open=true입니다. 보통 열 건 중 한두 건입니다. "
               "이유는 제목에서 알 수 있는 것만 적고, 본문 내용을 짐작하지 마세요." + DATA_ONLY)
 
+    def head(x):         # X 글은 '@이름: '으로 시작해, 그대로 두면 같은 사람의 글을 구별하지 못한다
+        return re.sub(r"^@\w+: ", "", " ".join(x["title"].split()))
+
     def same(r, x):      # 번호를 밀려 적은 답을 거른다. 이유가 다른 글에 붙으면 기록을 믿을 수 없다
-        a, b = flat(r.title_head)[:8], flat(x["title"])
+        a, b = flat(re.sub(r"^@\w+: ?", "", r.title_head))[:8], flat(head(x))
         return bool(a) and b.startswith(a[:max(3, len(a) - 2)])
 
     def one(batch, again=2):
-        listing = "\n".join(f"{i}. {' '.join(x['title'].split())} | {x['site']}" for i, x in enumerate(batch))
+        listing = "\n".join(f"{i}. {head(x)} | {x['site']}" for i, x in enumerate(batch))
         out = ask(prompt, listing, Glances, "READ_MODEL")
         got = {batch[r.index]["id"]: (r.open, r.reason) for r in (out.rows if out else []) if 0 <= r.index < len(batch) and same(r, batch[r.index])}
         left = [x for x in batch if x["id"] not in got]

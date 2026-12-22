@@ -24,7 +24,7 @@ TARGET = 5                              # 한 번에 보낼 글
 RESERVE = 3                             # 검수에서 떨어지면 채울 후보
 MAX_OPEN = 60                           # 본문을 열어 볼 글의 상한 (사이트 부담과 비용)
 MAX_OLD = 2                             # 30일 넘은 글은 두 건까지
-FIELDS = ["id", "site", "title", "url", "date", "reaction", "rel", "stage", "grounded", "usable", "fresh", "total", "reason"]
+FIELDS = ["id", "site", "title", "url", "date", "reaction", "rel", "stage", "grounded", "usable", "fresh", "total", "reason", "quote"]
 
 
 class Brief(TypedDict):
@@ -89,7 +89,7 @@ def select(s):
         except Exception as e:
             return x, None, str(e) if isinstance(e, sources.Fail) else type(e).__name__
         return y, editor.grade(y), ""
-    good = []
+    good, graded, high = [], 0, 0
     with ThreadPoolExecutor(4) as ex:
         for x, g, err in ex.map(final, order[:MAX_OPEN]):
             rows[x["id"]]["date"] = x["date"]
@@ -97,9 +97,10 @@ def select(s):
                 out(x, "본선 탈락", err or "점수 모델이 답하지 않음")
                 continue
             total = g.grounded + g.usable + g.fresh
+            graded += 1; high += total >= editor.PASS_SCORE
             real = editor.in_body(g.evidence_quote, x)
             why = g.discard and f"버리는 글: {g.discard}" or (not real and "점수의 근거 구절이 본문에 없음") or (total < editor.PASS_SCORE and f"{total}점 (기준 {editor.PASS_SCORE}점): {g.reason}")
-            out(x, "본선 탈락" if why else "본선 통과", why or g.reason, grounded=g.grounded, usable=g.usable, fresh=g.fresh, total=total)
+            out(x, "본선 탈락" if why else "본선 통과", why or g.reason, grounded=g.grounded, usable=g.usable, fresh=g.fresh, total=total, quote=g.evidence_quote[:120])
             if not why:
                 good.append({**x, "total": total, "topic": g.topic, "old": is_old(x)})
 
@@ -119,7 +120,7 @@ def select(s):
             rows[x["id"]]["stage"] = "선택" if len(keep) <= TARGET else "대기 후보"
     missing = [i for i, r in rows.items() if not r["stage"] or not r["reason"]]
     return {"table": list(rows.values()), "todo": [{"item": x, "tries": 1} for x in keep[:TARGET]], "reserve": keep[TARGET:],
-            "log": [f"② 선별   {len(rows)} → 규칙 통과 {len(live)} → 예선 {len(passed)} → 본문 확인 {len(order[:MAX_OPEN])} → {editor.PASS_SCORE}점 이상 {len(good)} → 선택 {len(keep[:TARGET])} · 대기 {len(keep[TARGET:])}"
+            "log": [f"② 선별   {len(rows)} → 규칙 통과 {len(live)} → 예선 {len(passed)} → 본문 열기 {len(order[:MAX_OPEN])} → 채점 {graded} → {editor.PASS_SCORE}점 이상 {high} → 버리는 글 빼고 {len(good)} → 선택 {len(keep[:TARGET])} · 대기 {len(keep[TARGET:])}"
                     + (f" · 이유가 빠진 글 {len(missing)}건" if missing else " · 모든 글에 이유 기록")]}
 
 
