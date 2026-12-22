@@ -126,22 +126,27 @@ def x_posts(user, kind):
 
 def x_experts():
     out, bad, since = {}, [], datetime.now(timezone.utc) - timedelta(days=X_DAYS)
-    for u in EXPERTS:
-        for kind in ("statuses", "articles"):
-            try:
-                posts = x_posts(u, kind)
-            except (Fail, ValueError):
-                bad.append(f"@{u} {kind}")
+
+    def read(job):
+        try:
+            return *job, x_posts(*job)
+        except (Fail, ValueError):
+            return *job, None
+    with ThreadPoolExecutor(4) as ex:
+        lists = list(ex.map(read, [(u, kind) for u in EXPERTS for kind in ("statuses", "articles")]))
+    for u, kind, posts in lists:
+        if posts is None:
+            bad.append(f"@{u} {kind}")
+            continue
+        for p in posts:
+            d, art = parsedate_to_datetime(p["created_at"]), p.get("article") or {}
+            if p.get("replying_to") or (d < since and kind == "statuses"):
                 continue
-            for p in posts:
-                d, art = parsedate_to_datetime(p["created_at"]), p.get("article") or {}
-                if p.get("replying_to") or (d < since and kind == "statuses"):
-                    continue
-                text = squeeze(p.get("text"))
-                who = (p.get("author") or {}).get("screen_name", u)
-                body = article_text(art) or text
-                out[p["id"]] = item(id=f"x:{p['id']}", site="X", title=f"@{who}: {(art.get('title') or text)[:140]}", url=p["url"],
-                                    date=d.astimezone(KST).date().isoformat(), reaction=p.get("bookmarks") or 0, body=body[:BODY_MAX])
+            text = squeeze(p.get("text"))
+            who = (p.get("author") or {}).get("screen_name", u)
+            body = article_text(art) or text
+            out[p["id"]] = item(id=f"x:{p['id']}", site="X", title=f"@{who}: {(art.get('title') or text)[:140]}", url=p["url"],
+                                date=d.astimezone(KST).date().isoformat(), reaction=p.get("bookmarks") or 0, body=body[:BODY_MAX])
     if not out:
         raise Fail("8명 모두 목록이 안 열림")
     return list(out.values()), bad
