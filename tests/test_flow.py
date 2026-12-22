@@ -98,7 +98,7 @@ ok("전송이 실패해도 멈추지 않고, 봇 토큰이 기록에 없음", "�
 n.requests.post = post(0)
 s = play([X(0)], lambda t, k: [])
 ok("보낸 글은 기억함", s["sent"] == "보냄" and s["remember"])
-long = lambda t: editor.Draft(**{**GOOD, "headline": "a < b & c " * 15, "summary": "글쓴이는 조건을 적었다고 합니다. " * 60, "why": "의미 " * 200, "try_it": "해 보기 " * 100})
+long = lambda t: editor.Draft(**{**GOOD, "headline": "제목 a < b & c " * 12, "summary": "글쓴이는 조건을 적었다고 합니다. " * 60, "why": "의미 " * 200, "try_it": "해 보기 " * 100})
 n.requests.post = post(2)
 s = play([X(i) for i in range(5)], lambda t, k: [], write=long)
 ok("길면 4096자 안에서 나누고, 특수 문자를 바꾸고, 끊기면 나간 만큼만 적음", all(len(c) <= 4096 for c in calls) and "a &lt; b &amp; c" in calls[0] and "1/" in s["sent"] and s["remember"])
