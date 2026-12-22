@@ -78,16 +78,29 @@ for name, change in {"없는 근거 구절": dict(quotes=["이 방법으로 매�
                      "없는 모델 이름": dict(summary="GPT-6에서 시험했습니다."), "없는 명령": dict(try_it="`/ultra`를 실행합니다."), "번역 안 된 중국어": dict(summary="글쓴이는 开发调优 게시판에 적었습니다."), "영어로 쓴 요약": dict(summary="It works well.")}.items():
     ok(f"일부러 틀린 요약을 잡음: {name}", editor.code_check({**GOOD, **change}, X(0)))
 
-secret = "https://discord.com/api/webhooks/1/SECRET"
-os.environ.update(DRY_RUN="0", DISCORD_WEBHOOK_URL=secret)
+os.environ.update(DRY_RUN="0", TELEGRAM_BOT_TOKEN="SECRET", TELEGRAM_CHAT_ID="1")
+real, calls = n.requests.post, []
 
 
-def broken(*a, **k):
-    raise n.requests.ConnectionError(f"failed: {secret}")
+def post(fail_at):
+    def f(url, json, timeout):
+        calls.append(json["text"])
+        if len(calls) == fail_at:
+            raise n.requests.ConnectionError(f"failed: {url}")
+        return type("R", (), {"status_code": 200})
+    calls.clear()
+    return f
 
 
-real, n.requests.post = n.requests.post, broken
+n.requests.post = post(1)
 s = play([X(0)], lambda t, k: [])
+ok("전송이 실패해도 멈추지 않고, 봇 토큰이 기록에 없음", "전송 실패" in s["sent"] and "SECRET" not in str(s["log"]) and not s["remember"])
+n.requests.post = post(0)
+s = play([X(0)], lambda t, k: [])
+ok("보낸 글은 기억함", s["sent"] == "보냄" and s["remember"])
+long = lambda t: editor.Draft(**{**GOOD, "headline": "a < b & c " * 15, "summary": "글쓴이는 조건을 적었다고 합니다. " * 60, "why": "의미 " * 200, "try_it": "해 보기 " * 100})
+n.requests.post = post(2)
+s = play([X(i) for i in range(5)], lambda t, k: [], write=long)
+ok("길면 4096자 안에서 나누고, 특수 문자를 바꾸고, 끊기면 나간 만큼만 적음", all(len(c) <= 4096 for c in calls) and "a &lt; b &amp; c" in calls[0] and "1/" in s["sent"] and s["remember"])
 n.requests.post = real
-ok("전송이 실패해도 멈추지 않고, 웹훅 주소가 기록에 없음", "전송 실패" in s["sent"] and "SECRET" not in str(s["log"]) and not s["remember"])
 print(f"\n{done}개 모두 통과")

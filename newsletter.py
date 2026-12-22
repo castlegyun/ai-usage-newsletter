@@ -1,11 +1,12 @@
 """AI 활용 뉴스레터 에이전트: 수집 → 선별 → 요약 → 검수 → 발행.
 
-실행: python newsletter.py            (DRY_RUN=0 일 때만 Discord로 보낸다)
+실행: python newsletter.py            (DRY_RUN=0 일 때만 텔레그램으로 보낸다)
 기록: runs/<시각>/ 에 고른 이유, 탈락 이유, 검수 결과, 발행한 글이 남는다.
 """
 import csv, json, operator, os, sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
+from html import escape
 from pathlib import Path
 from typing import Annotated, TypedDict
 
@@ -156,41 +157,58 @@ def verify(s):
 
 
 # ── ⑤ 발행 ──────────────────────────────────────────────
-def build_embeds(day, articles, status):
-    """Discord 카드. 한도: 카드 10장, 전체 6000자."""
+LIMIT = 4000        # 텔레그램 한 통의 한도는 4096자
+
+
+def build_messages(day, articles, status):
+    """텔레그램 메시지 목록. 길면 글과 글 사이에서 나눈다."""
     down = [f"{k} {v}" for k, v in status.items() if v.startswith("실패")]
-    foot = {"footer": {"text": ("이번에 못 읽은 곳: " + ", ".join(down))[:500]}} if down else {}
+    foot = "\n\n<i>이번에 못 읽은 곳: " + escape(", ".join(down)[:300]) + "</i>" if down else ""
     if not articles:
-        return [{"title": f"AI 활용 노트 · {day}", "description": "오늘은 기준을 넘은 글이 없습니다. 억지로 채우지 않았습니다.", **foot}]
-    embeds = [{"title": f"AI 활용 노트 · {day}", "description": f"**오늘 먼저 볼 것:** {articles[0]['headline']}\n{articles[0]['why']}"[:1000], "color": 0x2F6F5E, **foot}]
+        return [f"<b>AI 활용 노트 · {day}</b>\n\n오늘은 기준을 넘은 글이 없습니다. 억지로 채우지 않았습니다.{foot}"]
+    e = lambda t, n: escape(t[:n])
+    parts = [f"<b>AI 활용 노트 · {day}</b>\n오늘 먼저 볼 것: {e(articles[0]['headline'], 200)}"]
     for i, a in enumerate(articles, 1):
-        embeds.append({"title": f"{i}. {a['headline']}"[:256], "url": a["url"], "color": 0x8A8F98 if a.get("old") else 0x2F6F5E,
-                       "description": f"{a['summary']}\n\n**나에게 의미**\n{a['why']}\n\n**오늘 해 볼 것**\n{a['try_it']}"[:1100],
-                       "footer": {"text": f"{a['site']} · {a['date'] or '날짜 모름'}{' · 다시 볼 만한 예전 글' if a.get('old') else ''} · {a['total']}/9점 · 글쓴이의 경험이며 따로 검증하지 않음"}})
-    size = lambda: sum(len(e["title"]) + len(e["description"]) + len(e.get("footer", {}).get("text", "")) for e in embeds)
-    while len(embeds) > 10 or size() > 5800:
-        embeds.pop()
-    return embeds
+        parts.append(f"<b>{i}. <a href=\"{escape(a['url'])}\">{e(a['headline'], 200)}</a></b>\n{e(a['summary'], 700)}\n\n"
+                     f"<b>나에게 의미</b>  {e(a['why'], 300)}\n<b>오늘 해 볼 것</b>  {e(a['try_it'], 300)}\n"
+                     f"<i>{a['site']} · {a['date'] or '날짜 모름'}{' · 다시 볼 만한 예전 글' if a.get('old') else ''} · {a['total']}/9점</i>")
+    parts.append("<i>글쓴이들의 경험이며 결과를 따로 검증하지는 않았습니다.</i>" + foot)
+    out = [parts[0]]
+    for p in parts[1:]:
+        if len(out[-1]) + len(p) + 2 > LIMIT:
+            out.append(p)
+        else:
+            out[-1] += "\n\n" + p
+    return out
+
+
+def send(messages):
+    """보낸 통 수와 결과. 오류 문구에는 봇 토큰이 든 주소가 있으므로 상태 번호만 남긴다."""
+    url = f"https://api.telegram.org/bot{os.environ['TELEGRAM_BOT_TOKEN']}/sendMessage"
+    for n, m in enumerate(messages):
+        try:
+            r = requests.post(url, json={"chat_id": os.environ["TELEGRAM_CHAT_ID"], "text": m, "parse_mode": "HTML", "link_preview_options": {"is_disabled": True}}, timeout=20)
+        except requests.RequestException as e:
+            return n, f"전송 실패({type(e).__name__}, {n}/{len(messages)}통 보냄)"
+        if r.status_code != 200:
+            return n, f"전송 실패(HTTP {r.status_code}, {n}/{len(messages)}통 보냄)"
+    return len(messages), "보냄"
 
 
 def publish(s):
     day = datetime.now(sources.KST).strftime("%Y-%m-%d")
     articles = sorted(s["verified"], key=lambda a: (-a["total"], a["old"]))[:TARGET]
-    embeds = build_embeds(day, articles, s["status"])
-    hook = os.environ.get("DISCORD_WEBHOOK_URL")
-    if os.environ.get("DRY_RUN", "1") != "0" or not hook:
-        print(json.dumps(embeds, ensure_ascii=False, indent=2))
-        result = "시험 실행(보내지 않음)"
+    messages = build_messages(day, articles, s["status"])
+    if os.environ.get("DRY_RUN", "1") != "0" or not (os.environ.get("TELEGRAM_BOT_TOKEN") and os.environ.get("TELEGRAM_CHAT_ID")):
+        print("\n\n=== 다음 통 ===\n\n".join(messages))
+        count, result = 0, "시험 실행(보내지 않음)"
     else:
-        try:        # 오류 문구에는 웹훅 주소가 들어 있으므로 상태 번호만 남긴다
-            r = requests.post(hook, json={"username": "AI 활용 노트", "embeds": embeds, "allowed_mentions": {"parse": []}}, timeout=20)
-            result = "보냄" if r.status_code in (200, 204) else f"전송 실패(HTTP {r.status_code})"
-        except requests.RequestException as e:
-            result = f"전송 실패({type(e).__name__})"
-    if result == "보냄":
+        count, result = send(messages)
+    gone = [a["id"] for a in articles if any(escape(a["url"]) in m for m in messages[:count])]
+    if gone:        # 중간에 끊겨도 실제로 나간 글만 보낸 글로 적는다
         old = json.loads(SENT.read_text(encoding="utf-8")) if SENT.exists() else {}
         SENT.parent.mkdir(exist_ok=True)
-        SENT.write_text(json.dumps(old | {a["id"]: day for a in articles[:len(embeds) - 1]}, ensure_ascii=False, indent=0), encoding="utf-8")
+        SENT.write_text(json.dumps(old | dict.fromkeys(gone, day), ensure_ascii=False, indent=0), encoding="utf-8")
     return {"sent": result, "log": [f"⑤ 발행   {len(articles)}건 · {result}"]}
 
 
