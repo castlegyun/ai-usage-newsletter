@@ -70,7 +70,7 @@ def same(r, x):      # 번호를 밀려 적은 답을 거른다. 이유가 다�
 
 근거: 보고서
 
-[REPORT.md](https://github.com/castlegyun/ai-usage-newsletter/blob/c6620e84e8ccebb125f7bc2a932fea5059f48fb7/REPORT.md)에 전체 구조도, 직접 돌려 보고 알게 된 문제, 다음에 개선할 것 세 가지가 있습니다. 잘된 점만 적지 않고 **"받아 보니 5건 중 1번 글이 그나마 끌렸다"**고 남겼습니다. 점수를 통과한 글과 읽고 싶은 글이 다르다는 점이 다음 버전의 출발점입니다.
+[REPORT.md](https://github.com/castlegyun/ai-usage-newsletter/blob/c6620e84e8ccebb125f7bc2a932fea5059f48fb7/REPORT.md)에 전체 구조도, 직접 돌려 보고 알게 된 문제, 다음에 개선할 것 세 가지가 있습니다. 잘된 점만 적지 않고 "받아 보니 5건 중 1번 글이 그나마 끌렸다"고 남겼습니다. 점수를 통과한 글과 읽고 싶은 글이 다르다는 점이 다음 버전의 출발점입니다.
 
 ## [X] 5. 코드가 간결하고 효율적인가요?
 
